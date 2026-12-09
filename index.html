@@ -62,7 +62,7 @@
   canvas#screen {
     display: block; width: 900px; height: 600px;
     image-rendering: pixelated; image-rendering: crisp-edges;
-    outline: none;
+    outline: none; touch-action: none;
   }
   .scan, .glass { position: absolute; inset: 0; pointer-events: none; }
   .scan {
@@ -402,8 +402,12 @@ const I18N = {
     ch: { smg: 'S', shotgun: 'G', plasma: 'P', medkit: '+', shield: 'O', speed: 'F', nuke: 'N', agent: 'A' }
   }
 };
-let lang = 'ru';
-try { const l = localStorage.getItem('crimson8_lang'); if (l === 'en' || l === 'ru') lang = l; } catch (e) {}
+let lang = 'ru', langSaved = false, langPick = 0;
+try {
+  const l = localStorage.getItem('crimson8_lang');
+  if (l === 'en' || l === 'ru') { lang = l; langSaved = true; }
+} catch (e) {}
+try { if (String(navigator.language || '').toLowerCase().startsWith('en')) langPick = 1; } catch (e) {}
 const tr = k => I18N[lang][k];
 
 // ---- bonus crates ----
@@ -438,6 +442,11 @@ function setLang(l) {
   try { localStorage.setItem('crimson8_lang', l); } catch (e) {}
 }
 applyLang();
+if (!langSaved) {
+  document.documentElement.lang = langPick ? 'en' : 'ru';
+  document.title = 'Crimson Pixels / Багровые пиксели';
+  document.getElementById('help').innerHTML = '<b>↑↓ / WASD</b> — выбор / choose &nbsp;·&nbsp; <b>Enter</b> — OK &nbsp;·&nbsp; <b>1 / R</b> — Русский &nbsp;·&nbsp; <b>2 / E</b> — English';
+}
 
 // ============ GROUND ============
 function makeGround() {
@@ -545,6 +554,7 @@ const sfx = n => { try { SFX[n](); } catch (e) {} };
 // ============ INPUT ============
 const keys = {}, hit = new Set();
 const mouse = { x: W / 2, y: H / 2, down: false, last: -1e9 };
+let swallowPtr = 0, langPtrAt = 0;
 const BLOCK = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'PageUp', 'PageDown'];
 const typed = [];
 window.addEventListener('keydown', e => {
@@ -565,7 +575,17 @@ function mpos(e) {
   mouse.last = performance.now();
 }
 cv.addEventListener('mousemove', mpos);
-cv.addEventListener('mousedown', e => { initAudio(); mpos(e); mouse.down = true; hit.add('Click'); cv.focus(); e.preventDefault(); });
+cv.addEventListener('mousedown', e => {
+  if (performance.now() < swallowPtr) { e.preventDefault(); return; }
+  initAudio(); mpos(e); mouse.down = true; hit.add('Click'); cv.focus(); e.preventDefault();
+});
+cv.addEventListener('touchstart', e => {
+  const t = e.changedTouches && e.changedTouches[0];
+  if (!t) return;
+  swallowPtr = performance.now() + 800;
+  initAudio(); mpos(t); hit.add('Click'); cv.focus();
+  e.preventDefault();
+}, { passive: false });
 window.addEventListener('mouseup', () => { mouse.down = false; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -656,7 +676,7 @@ function recordScore() {
 }
 
 // ============ STATE ============
-let scene = 'title', real = 0, time = 0;
+let scene = langSaved ? 'title' : 'lang', real = 0, time = 0;
 let P, enemies, bullets, ebul, parts, bonuses, floats;
 let wave, spawnLeft, spawnT, spawnGap, waveDelay, score, kills, shake, redFlash, whiteFlash, banner, bannerSub, pending, choices, perkSel, lock;
 let noticeS = '', noticeT = 0, helpPage = 0, helpFrom = 'title', quitConfirm = false;
@@ -1160,6 +1180,41 @@ function drawTable(x, y, w, rh, sc, hi) {
     } else text(g, '-', x + 13 * sc, yy, 'A', sc);
   }
 }
+function langBox(i) {
+  const w = 200, h = 50, gap = 14, y0 = 92;
+  return { x: (W - w) >> 1, y: y0 + i * (h + gap), w, h };
+}
+function langHit(i, x, y) {
+  const b = langBox(i);
+  return x >= b.x && x < b.x + b.w && y >= b.y - 2 && y < b.y + b.h;
+}
+function drawLang(t) {
+  g.drawImage(ground, 0, 0); dim(.7);
+  const sway = Math.round(Math.sin(t * 2) * 2);
+  text(g, 'ЯЗЫК', W / 2, 14 + sway, 'R', 6, 'c');
+  text(g, 'LANGUAGE', W / 2, 50, 'Y', 2, 'c');
+  g.fillStyle = PAL.R; g.fillRect((W >> 1) - 36, 66, 72, 2);
+  g.fillStyle = PAL.Y; g.fillRect((W >> 1) - 14, 70, 28, 2);
+  const bob = Math.sin(t * 3) * 2, fr = ((t * 4) | 0) % 2;
+  spr(g, ART.zombie.spr[fr], 46, 128 + bob, .2, 2);
+  spr(g, heroS, 44, 186, -.35 + Math.sin(t) * .15, 2);
+  spr(g, ART.spider.spr[fr], 404, 150 - bob, 3.05, 2);
+  spr(g, ART.bot.spr[fr], 406, 108, .15, 2);
+  const labels = ['РУССКИЙ', 'ENGLISH'], keysL = ['1 / R', '2 / E'];
+  for (let i = 0; i < 2; i++) {
+    const b = langBox(i), hi = i === langPick, y = b.y + (hi ? -2 : 0);
+    panel(b.x, y, b.w, b.h, hi);
+    text(g, labels[i], b.x + b.w / 2, y + 8, hi ? 'Y' : 'W', 3, 'c');
+    text(g, keysL[i], b.x + b.w / 2, y + 32, hi ? 'S' : 'A', 1, 'c');
+    if (hi && ((t * 2) | 0) % 2 === 0) {
+      text(g, '>', b.x - 16, y + 14, 'R', 2);
+      text(g, '<', b.x + b.w + 6, y + 14, 'R', 2);
+    }
+  }
+  text(g, 'СТРЕЛКИ / WASD', W / 2, 232, 'S', 1, 'c');
+  if (((t * 2) | 0) % 2 === 0) text(g, 'ENTER / ПРОБЕЛ', W / 2, 248, 'W', 2, 'c');
+  text(g, 'КЛИК / CLICK', W / 2, 274, 'A', 1, 'c');
+}
 function drawTitle(t) {
   g.drawImage(ground, 0, 0); dim(.6);
   const sway = Math.round(Math.sin(t * 2) * 2);
@@ -1259,7 +1314,8 @@ function drawOver(t) {
 }
 function render() {
   const t = real;
-  if (scene === 'title') drawTitle(t);
+  if (scene === 'lang') drawLang(t);
+  else if (scene === 'title') drawTitle(t);
   else if (scene === 'name') drawName(t);
   else if (scene === 'top') drawTop(t);
   else if (scene === 'help') drawHelp(t);
@@ -1293,7 +1349,32 @@ function nameInput() {
     nick = nameBuf.trim(); lsSet(LS_NICK, nick); reset(); scene = 'play'; sfx('choose');
   }
 }
+function confirmLang(i) {
+  langPick = i ? 1 : 0;
+  setLang(langPick ? 'en' : 'ru');
+  scene = 'title';
+  sfx('choose');
+}
+function langMenu() {
+  const prev = hit.has('ArrowUp') || hit.has('KeyW') || hit.has('ArrowLeft') || hit.has('KeyA');
+  const next = hit.has('ArrowDown') || hit.has('KeyS') || hit.has('ArrowRight') || hit.has('KeyD');
+  const over = langHit(0, mouse.x, mouse.y) ? 0 : langHit(1, mouse.x, mouse.y) ? 1 : -1;
+  if (mouse.last !== langPtrAt) {
+    langPtrAt = mouse.last;
+    if (mouse.last > 0 && over >= 0) langPick = over;
+  }
+  if (hit.has('KeyL') || ((prev || next) && prev !== next)) langPick ^= 1;
+  if (hit.has('Digit1') || hit.has('Numpad1') || hit.has('KeyR')) { confirmLang(0); return; }
+  if (hit.has('Digit2') || hit.has('Numpad2') || hit.has('KeyE')) { confirmLang(1); return; }
+  if (hit.has('Enter') || hit.has('NumpadEnter') || hit.has('Space')) { confirmLang(langPick); return; }
+  if (hit.has('Click') && over >= 0) confirmLang(over);
+}
 function menuInput() {
+  if (scene === 'lang') {
+    langMenu();
+    if (scene === 'lang' && hit.has('KeyM')) muted = !muted;
+    return;
+  }
   const go = hit.has('Space') || hit.has('Enter') || hit.has('Click') || hit.has('KeyZ');
   if (scene === 'name') { nameInput(); return; }
   if (scene === 'top') { if (hit.size) scene = 'title'; return; }
@@ -1348,7 +1429,7 @@ addEventListener('resize', fit); fit();
 reset(); cv.focus();
 window.__game = {
   get scene() { return scene; }, get P() { return P; }, get enemies() { return enemies; }, get wave() { return wave; }, get score() { return score; },
-  get top() { return topList; }, get nick() { return nick; }
+  get top() { return topList; }, get nick() { return nick; }, get lang() { return lang; }
 };
 requestAnimationFrame(frame);
 })();
